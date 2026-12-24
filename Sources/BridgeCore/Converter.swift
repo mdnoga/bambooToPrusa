@@ -28,7 +28,8 @@ public enum Converter {
         let filament = profiles.chooseFilament(type: type, from: choice.filaments)
         filament.note.map(note)
 
-        let base = try profiles.resolve(choice.name, filament.name)
+        // Saved projects get shared, so leave out the printer's address and login, as PrusaSlicer does.
+        let base = try profiles.resolve(choice.name, filament.name).filter { $0.0 != "print_host" && !$0.0.hasPrefix("printhost_") }
         let baseValues = Dictionary(base, uniquingKeysWith: { $1 })
         func firstNumber(_ key: String) -> Double? { baseValues[key]?.split(separator: ",").first.flatMap { Double($0) } }
         let nozzle = firstNumber("nozzle_diameter") ?? 0.4

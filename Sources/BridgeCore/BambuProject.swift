@@ -66,7 +66,8 @@ final class BambuProject {
     private struct Raw { var mesh: Mesh?, components: [(path: String, id: Int, transform: Transform)] = [], name = "" }
     private let zip: ZipReader
     private var files: [String: [Int: Raw]] = [:]
-    private var triangleCount = 0
+    /// Totals for the whole project. Objects can repeat each other, so a tiny file can describe billions of parts.
+    private var triangleCount = 0, vertexCount = 0, visits = 0
 
     init(_ data: Data) throws {
         zip = try ZipReader(data: data)
@@ -150,11 +151,15 @@ final class BambuProject {
 
     private func collect(path: String, id: Int, transform: Transform, depth: Int, into parts: inout [BambuPart]) throws {
         guard depth < 10 else { throw BridgeError("The model file is nested too deeply.") }
+        let tooLarge = BridgeError("This model is too large to convert.")
+        visits += 1
+        guard visits <= 40_000 else { throw tooLarge }
         try load(path)
         guard let raw = files[path]?[id] else { throw BridgeError("The model file is missing some of its parts.") }
         if let mesh = raw.mesh, !mesh.triangles.isEmpty {
             triangleCount += mesh.triangles.count / 3
-            guard triangleCount < 60_000_000, parts.count < 20_000 else { throw BridgeError("This model is too large to convert.") }
+            vertexCount += mesh.vertices.count / 3
+            guard triangleCount < 60_000_000, vertexCount < 60_000_000 else { throw tooLarge }
             parts.append(BambuPart(mesh: mesh, transform: transform, id: id))
         }
         for c in raw.components {

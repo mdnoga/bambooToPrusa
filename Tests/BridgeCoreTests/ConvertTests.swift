@@ -83,4 +83,31 @@ import Testing
             try s.data().write(to: URL(fileURLWithPath: dir).appendingPathComponent(n + ".3mf"))
         }
     }
+
+    /// Saved projects get shared, so a printer's address and login must never be in them.
+    @Test func leavesOutPrinterLogin() throws {
+        var p = fakeProfiles(), checked: [String] = []
+        let resolve = p.resolve
+        p.resolve = { try resolve($0, $1) + [("print_host", "10.0.0.5"), ("printhost_apikey", "KEY-SECRET"), ("printhost_password", "PASS-SECRET"), ("printhost_user", "USER-SECRET")] }
+        p.validate = { checked += $0.map(\.0); return nil }
+        let z = try ZipReader(data: Converter.convert(Sample.twoParts.data(), profiles: p).data)
+        let config = String(decoding: try z.read("Metadata/Slic3r_PE.config") ?? Data(), as: UTF8.self)
+        #expect(config.contains("perimeters = 4"))
+        #expect(!config.contains("SECRET")); #expect(!config.contains("10.0.0.5"))
+        #expect(!checked.contains { $0.hasPrefix("print_host") || $0.hasPrefix("printhost_") })
+    }
+
+    /// Objects that repeat each other multiply: 6 levels of 10 is a million parts from a tiny file.
+    @Test(arguments: [false, true]) func stopsRunawayNesting(hasTriangles: Bool) {
+        var s = Sample.twoParts
+        let empty = "<mesh><vertices><vertex x=\"0\" y=\"0\" z=\"0\"/></vertices><triangles/></mesh>"
+        s.bodies += "<object id=\"9000\" type=\"model\">\(hasTriangles ? Sample.box(1, 1, 1) : empty)</object>"
+        for level in 1...6 {
+            let c = String(repeating: "<component objectid=\"\(8999 + level)\"/>", count: 10)
+            s.bodies += "<object id=\"\(9000 + level)\" type=\"model\"><components>\(c)</components></object>"
+        }
+        s.build += "<item objectid=\"9006\"/>"
+        do { _ = try BambuProject(s.data()); Issue.record("Accepted a runaway file") }
+        catch { #expect("\(error)".contains("too large")) }
+    }
 }
