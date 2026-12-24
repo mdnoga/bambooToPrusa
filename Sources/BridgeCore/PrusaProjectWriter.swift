@@ -10,6 +10,15 @@ final class PrusaProjectWriter {
     var ranges: [Int: [(min: Double, max: Double, settings: [String: String])]] = [:]
     var heightCodes: [Int: [HeightCode]] = [:]
     var multiExtruder = false
+    /// Stops while writing, not after. Repeated parts repeat their paint, names and settings,
+    /// so a small file could otherwise fill the memory. ZIP files can't hold more than this anyway.
+    var maxBytes = Int(UInt32.max)
+
+    private func checkSize() throws {
+        guard model.count + vertices.count + triangles.count + config.utf8.count + items.utf8.count < maxBytes else {
+            throw BridgeError("This model is too large to convert.")
+        }
+    }
 
     init(version: String) { self.version = version.allSatisfy { $0.isLetter || $0.isNumber || ".-+".contains($0) } ? version : "2.9.0" }
 
@@ -27,34 +36,40 @@ final class PrusaProjectWriter {
         config += " <object id=\"\(id)\" instances_count=\"1\">\n" + meta("object", "name", name) + settingsXML("object", settings)
     }
 
-    func addPart(_ part: BambuPart, name: String, kind: String, settings: [String: String]) {
+    func addPart(_ part: BambuPart, name: String, kind: String, settings: [String: String]) throws {
         let v = part.mesh.vertices, t = part.mesh.triangles
         // A mirrored transform turns triangles inside out; swapping two corners restores them.
         let flip = part.transform.mirrors
         var chunk = ""
         chunk.reserveCapacity(1 << 20)
-        func flush(_ d: inout Data, force: Bool = false) { if force || chunk.utf8.count > 1_000_000 { d.append(contentsOf: chunk.utf8); chunk.removeAll(keepingCapacity: true) } }
+        func flush(_ d: ReferenceWritableKeyPath<PrusaProjectWriter, Data>, force: Bool = false) throws {
+            guard force || chunk.utf8.count > 1_000_000 else { return }
+            self[keyPath: d].append(contentsOf: chunk.utf8)
+            chunk.removeAll(keepingCapacity: true)
+            try checkSize()
+        }
         for i in stride(from: 0, to: v.count, by: 3) {
             let p = part.transform.apply(v[i], v[i + 1], v[i + 2])
             chunk += "<vertex x=\"\(Float(p.0))\" y=\"\(Float(p.1))\" z=\"\(Float(p.2))\"/>\n"
-            flush(&vertices)
+            try flush(\.vertices)
         }
-        flush(&vertices, force: true)
+        try flush(\.vertices, force: true)
         let base = Int32(vertexCount)
         for i in 0..<(t.count / 3) {
             let a = t[i * 3] + base, b = t[i * 3 + 1] + base, c = t[i * 3 + 2] + base
             chunk += "<triangle v1=\"\(a)\" v2=\"\(flip ? c : b)\" v3=\"\(flip ? b : c)\""
             if let paint = part.mesh.paint[i] { chunk += paint }
             chunk += "/>\n"
-            flush(&triangles)
+            try flush(\.triangles)
         }
-        flush(&triangles, force: true)
+        try flush(\.triangles, force: true)
         let count = t.count / 3
         config += "  <volume firstid=\"\(triangleCount)\" lastid=\"\(triangleCount + count - 1)\">\n" + meta("volume", "name", name)
         if kind == "ParameterModifier" { config += meta("volume", "modifier", "1") }
         config += meta("volume", "volume_type", kind) + settingsXML("volume", settings) + "  </volume>\n"
         vertexCount += v.count / 3
         triangleCount += count
+        try checkSize()
     }
 
     func endObject() {

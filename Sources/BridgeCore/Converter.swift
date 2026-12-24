@@ -69,7 +69,7 @@ public enum Converter {
                 if kind == "ModelPart" { usedExtruders.insert(extruder(pi.settings) ?? extruder(oi.settings) ?? 1); painted = painted || part.mesh.hasColorPaint }
                 else if kind == "ParameterModifier", let e = extruder(pi.settings) { usedExtruders.insert(e) }
                 if part.transform.mirrors, !part.mesh.paint.isEmpty { note("\"\(name)\" has paint on a mirrored part. Check the paint in PrusaSlicer.") }
-                writer.addPart(part, name: pi.name.isEmpty ? name : pi.name, kind: kind, settings: values)
+                try writer.addPart(part, name: pi.name.isEmpty ? name : pi.name, kind: kind, settings: values)
             }
             writer.endObject()
             boxes[object.id] = (object.parts, solid)

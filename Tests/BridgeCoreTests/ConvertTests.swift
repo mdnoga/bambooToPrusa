@@ -110,4 +110,19 @@ import Testing
         do { _ = try BambuProject(s.data()); Issue.record("Accepted a runaway file") }
         catch { #expect("\(error)".contains("too large")) }
     }
+
+    /// Paint and names are written again for every copy of a part, so they count toward the limit.
+    @Test(arguments: ["paint", "name", "neither"]) func stopsRunawayOutput(long: String) throws {
+        let text = String(repeating: "8", count: 100_000), mesh = Mesh()
+        mesh.vertices = [0, 0, 0, 1, 0, 0, 0, 1, 0]; mesh.triangles = [0, 1, 2]
+        if long == "paint" { mesh.paint[0] = " slic3rpe:custom_seam=\"\(text)\"" }
+        let w = PrusaProjectWriter(version: "2.9.8")
+        w.maxBytes = 1_000_000
+        w.beginObject(id: 1, name: "x", settings: [:])
+        var added = 0
+        do {
+            for _ in 0..<50 { try w.addPart(BambuPart(mesh: mesh, transform: Transform(), id: 1), name: long == "name" ? text : "x", kind: "ModelPart", settings: [:]); added += 1 }
+        } catch { #expect("\(error)".contains("too large")) }
+        #expect(long == "neither" ? added == 50 : added < 10)
+    }
 }
