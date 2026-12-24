@@ -1,4 +1,6 @@
-# MakerWorld to Prusa
+# MakerWorld to PrusaSlicer
+
+A Mac app that opens and converts Bamboo files for use in PrusaScluer
 
 Click **Open in Bambu Studio** on MakerWorld and the model opens in PrusaSlicer, set up for your printer.
 
